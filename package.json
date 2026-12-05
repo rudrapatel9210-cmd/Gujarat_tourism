@@ -1,0 +1,22 @@
+{
+  "name": "gujarat-tourism-platform",
+  "version": "1.0.0",
+  "description": "Production-grade Gujarat Tourism Full-Stack Web Application (Angular + Node.js/Express + MongoDB)",
+  "scripts": {
+    "start:backend": "node backend/src/server.js",
+    "start:frontend": "npm --prefix frontend start",
+    "seed": "node backend/scripts/seed.js",
+    "seed:destinations": "node backend/scripts/seedDestinations.js",
+    "test:backend": "node --test backend/tests/*.test.js",
+    "build:frontend": "npm --prefix frontend run build"
+  },
+  "keywords": [
+    "gujarat-tourism",
+    "travel",
+    "angular",
+    "express",
+    "mongodb"
+  ],
+  "author": "Gujarat Tourism Engineering",
+  "license": "ISC"
+}
