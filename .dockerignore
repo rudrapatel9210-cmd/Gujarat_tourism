@@ -1,0 +1,13 @@
+.git
+.gitignore
+**/node_modules
+backend/.env
+backend/.env.local
+**/*.log
+Picture
+.DS_Store
+Thumbs.db
+frontend/dist
+frontend/.angular
+*.md
+!README.md

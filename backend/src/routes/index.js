@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { getDatabaseStatus } = require('../config/db');
 
 const authRoutes = require('./authRoutes');
 const destinationRoutes = require('./destinationRoutes');
@@ -11,15 +12,25 @@ const enquiryRoutes = require('./enquiryRoutes');
 const reviewRoutes = require('./reviewRoutes');
 const paymentRoutes = require('./paymentRoutes');
 
+function resolveFrontendBase(req) {
+  const configured = process.env.FRONTEND_URL || (process.env.CORS_ORIGIN || '').split(',')[0].trim();
+  if (configured) return configured.replace(/\/$/, '');
+  if (req && req.get && req.get('host')) {
+    return `${req.protocol}://${req.get('host')}`;
+  }
+  return 'http://localhost:4200';
+}
+
 // API Root greeting and directory
 const getApiDirectory = (req, res) => {
+  const frontendUrl = resolveFrontendBase(req);
   res.json({
     success: true,
     service: 'Gujarat Tourism Official REST API Services',
     version: '1.0.0',
     status: 'ONLINE',
-    adminConsoleUrl: 'http://localhost:4200/admin/dashboard',
-    frontendUrl: 'http://localhost:4200',
+    adminConsoleUrl: `${frontendUrl}/admin/dashboard`,
+    frontendUrl,
     documentation: '/api/v1/health',
     endpoints: {
       auth: '/api/v1/auth',
@@ -40,10 +51,14 @@ router.get('', getApiDirectory);
 
 // Server health check
 router.get('/health', (req, res) => {
-  res.json({
-    status: 'OK',
+  const database = getDatabaseStatus();
+  const isHealthy = database.connected || process.env.NODE_ENV === 'test';
+  res.status(isHealthy ? 200 : 503).json({
+    status: isHealthy ? 'OK' : 'DEGRADED',
     service: 'Gujarat Tourism REST API',
     version: '1.0.0',
+    environment: process.env.NODE_ENV || 'development',
+    database,
     timestamp: new Date().toISOString(),
     uptimeSeconds: Math.floor(process.uptime())
   });

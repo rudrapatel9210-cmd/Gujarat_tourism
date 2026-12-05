@@ -1,35 +1,25 @@
 require('./utils/envLoader');
 const app = require('./app');
-const { connectDB } = require('./config/db');
+const { connectDB, disconnectDB } = require('./config/db');
 const User = require('./models/User');
 const Destination = require('./models/Destination');
 
 const PORT = process.env.PORT || 5000;
 
-const ensureInitialSeed = async () => {
-  try {
-    const userCount = await User.countDocuments();
-    const destCount = await Destination.countDocuments();
-    if (userCount === 0 || destCount === 0) {
-      console.log('[Server] Database is empty, seeding initial demonstration data...');
-      const seedData = require('../scripts/seed');
-      // Run seed without process.exit
-    }
-  } catch (err) {
-    console.warn('[Server] Auto-seed check warning:', err.message);
-  }
-};
-
 const startServer = async () => {
   try {
     // Validate configuration
     if (!process.env.JWT_SECRET) {
-      console.warn('[Config] ⚠️ JWT_SECRET is unset. Using default fallback secret.');
+      if (process.env.NODE_ENV === 'production') {
+        console.warn('[Config] WARNING: JWT_SECRET is unset in production. Set a strong secret in your environment.');
+      } else {
+        console.warn('[Config] JWT_SECRET is unset. Using default development fallback secret.');
+      }
     }
     if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
-      console.log('[EmailService] ℹ️ SMTP credentials (SMTP_USER/SMTP_PASS) are not yet configured in .env. Mock/offline email handler is active.');
+      console.log('[EmailService] SMTP credentials (SMTP_USER/SMTP_PASS) are not yet configured in .env. Mock/offline email handler is active.');
     } else {
-      console.log(`[EmailService] ✅ SMTP configured: ${process.env.SMTP_HOST}:${process.env.SMTP_PORT} (${process.env.SMTP_USER})`);
+      console.log(`[EmailService] SMTP configured: ${process.env.SMTP_HOST}:${process.env.SMTP_PORT} (${process.env.SMTP_USER})`);
     }
 
     await connectDB();
@@ -76,10 +66,25 @@ const startServer = async () => {
       console.log(`========================================================`);
       console.log(` Gujarat Tourism API Server Running on Port ${PORT}`);
       console.log(` Environment: ${process.env.NODE_ENV || 'development'}`);
-      console.log(` API Base: http://localhost:${PORT}/api/v1`);
-      console.log(` Health Check: http://localhost:${PORT}/api/v1/health`);
+      console.log(` API Base: /api/v1 (Port ${PORT})`);
+      console.log(` Health Check: /api/v1/health`);
       console.log(`========================================================`);
     });
+
+    const shutdown = async (signal) => {
+      console.log(`[Server] ${signal} received. Closing HTTP server and database connections...`);
+      server.close(async () => {
+        try {
+          await disconnectDB();
+        } catch (closeErr) {
+          console.error('[Server] Error closing DB:', closeErr.message);
+        }
+        process.exit(0);
+      });
+    };
+
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT', () => shutdown('SIGINT'));
 
     process.on('unhandledRejection', (err) => {
       console.error(`Unhandled Rejection: ${err.message}`);

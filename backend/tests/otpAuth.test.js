@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const http = require('http');
 require('../src/utils/envLoader');
 const app = require('../src/app');
-const { connectDB, disconnectDB } = require('../src/config/db');
+const { setupTestDB, teardownTestDB } = require('./testDb');
 const User = require('../src/models/User');
 const PendingRegistration = require('../src/models/PendingRegistration');
 const {
@@ -16,7 +16,7 @@ let server;
 let baseUrl;
 
 test.before(async () => {
-  await connectDB();
+  await setupTestDB();
   await new Promise((resolve) => {
     server = app.listen(0, () => {
       const port = server.address().port;
@@ -28,7 +28,7 @@ test.before(async () => {
 
 test.after(async () => {
   if (server) await new Promise((resolve) => server.close(resolve));
-  await disconnectDB();
+  await teardownTestDB();
 });
 
 test.beforeEach(() => {
