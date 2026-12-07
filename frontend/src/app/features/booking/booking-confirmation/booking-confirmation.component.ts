@@ -56,7 +56,11 @@ import { Booking } from '../../../core/models/booking.model';
           <div class="doc-header">
             <div class="tcgl-brand">
               <div class="brand-crest">
-                <span class="crest-icon">🏛️</span>
+                <img
+                  src="/assets/logo/gujarat-tourism-logo.png"
+                  alt="Gujarat Tourism Official Logo"
+                  class="crest-logo"
+                />
               </div>
               <div class="brand-text">
                 <h2 class="org-title">TOURISM CORPORATION OF GUJARAT LIMITED</h2>
@@ -657,8 +661,16 @@ import { Booking } from '../../../core/models/booking.model';
       gap: 1rem;
     }
     .brand-crest {
-      font-size: 2.4rem;
-      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .crest-logo {
+      width: 56px;
+      height: 56px;
+      object-fit: contain;
+      display: block;
     }
     .org-title {
       font-size: 1.15rem;

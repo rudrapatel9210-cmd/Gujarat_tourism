@@ -24,6 +24,12 @@ describe('App', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('app-navbar')).toBeTruthy();
     expect(compiled.querySelector('app-footer')).toBeTruthy();
+    expect(compiled.querySelector('app-navbar .brand-logo img')?.getAttribute('src')).toBe(
+      '/assets/logo/gujarat-tourism-logo.png'
+    );
+    expect(compiled.querySelector('app-footer .footer-brand img')?.getAttribute('src')).toBe(
+      '/assets/logo/gujarat-tourism-logo.png'
+    );
     expect(compiled.textContent).toContain('GUJARAT');
     expect(compiled.textContent).toContain('TOURISM & TRAVEL');
   });

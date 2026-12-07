@@ -11,7 +11,11 @@ import { AuthService } from '../../../core/services/auth.service';
     <nav class="admin-subnav">
       <div class="container admin-nav-inner">
         <div class="admin-brand">
-          <span class="admin-emblem">🏛️</span>
+          <img
+            src="/assets/logo/gujarat-tourism-logo.png"
+            alt="Gujarat Tourism Logo"
+            class="admin-emblem"
+          />
           <div class="brand-text">
             <strong>Gujarat Tourism</strong>
             <span class="badge-role">Admin Console</span>
@@ -72,7 +76,13 @@ import { AuthService } from '../../../core/services/auth.service';
       align-items: center;
       gap: 0.6rem;
     }
-    .admin-emblem { font-size: 1.4rem; }
+    .admin-emblem {
+      width: 34px;
+      height: 34px;
+      object-fit: contain;
+      display: block;
+      flex-shrink: 0;
+    }
     .brand-text strong {
       color: #FFFFFF;
       font-size: 0.95rem;

@@ -12,12 +12,11 @@ import { AuthService } from '../../../core/services/auth.service';
       <!-- Main Navigation -->
       <nav class="container nav-container">
         <a routerLink="/" class="brand-logo" (click)="closeMobileMenu()">
-          <div class="logo-emblem">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"/>
-              <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>
-            </svg>
-          </div>
+          <img
+            src="/assets/logo/gujarat-tourism-logo.png"
+            alt="Gujarat Tourism Logo"
+            class="logo-emblem"
+          />
           <div class="brand-text">
             <span class="brand-title">GUJARAT</span>
             <span class="brand-subtitle">TOURISM & TRAVEL</span>
@@ -221,19 +220,15 @@ import { AuthService } from '../../../core/services/auth.service';
       flex-shrink: 0;
     }
     .logo-emblem {
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, var(--color-primary) 0%, #EA580C 100%);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 4px 10px rgba(232, 89, 12, 0.3);
+      width: 44px;
+      height: 44px;
+      object-fit: contain;
+      display: block;
       transition: transform var(--transition-fast);
       flex-shrink: 0;
     }
     .brand-logo:hover .logo-emblem {
-      transform: rotate(15deg);
+      transform: scale(1.06);
     }
     .brand-text {
       display: flex;

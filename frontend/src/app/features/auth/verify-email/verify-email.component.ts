@@ -14,7 +14,11 @@ import { AuthService } from '../../../core/services/auth.service';
         <!-- SUCCESS STATE -->
         <div *ngIf="isVerified()" class="success-screen text-center">
           <div class="success-icon-wrapper">
-            <div class="peacock-badge">🦚</div>
+            <img
+              src="/assets/logo/gujarat-tourism-logo.png"
+              alt="Gujarat Tourism Logo"
+              class="peacock-badge"
+            />
             <div class="check-circle">✓</div>
           </div>
           <span class="editorial-subtitle text-gold">Identity Confirmed</span>
@@ -36,7 +40,11 @@ import { AuthService } from '../../../core/services/auth.service';
         <!-- VERIFICATION INPUT FORM -->
         <div *ngIf="!isVerified()">
           <div class="verify-header text-center">
-            <div class="verify-logo">🦚</div>
+            <img
+              src="/assets/logo/gujarat-tourism-logo.png"
+              alt="Gujarat Tourism Logo"
+              class="verify-logo"
+            />
             <span class="editorial-subtitle text-gold">Security Verification</span>
             <h2 class="verify-title">Verify Your Email Address</h2>
             <p class="verify-desc">
@@ -164,8 +172,11 @@ import { AuthService } from '../../../core/services/auth.service';
         border: 1px solid rgba(212, 175, 55, 0.3);
       }
       .verify-logo {
-        font-size: 2.75rem;
-        margin-bottom: 0.5rem;
+        width: 68px;
+        height: 68px;
+        object-fit: contain;
+        display: block;
+        margin: 0 auto 0.65rem;
       }
       .verify-title {
         font-size: 1.85rem;
@@ -323,7 +334,10 @@ import { AuthService } from '../../../core/services/auth.service';
         margin-bottom: 1rem;
       }
       .peacock-badge {
-        font-size: 3.5rem;
+        width: 76px;
+        height: 76px;
+        object-fit: contain;
+        display: block;
       }
       .check-circle {
         position: absolute;

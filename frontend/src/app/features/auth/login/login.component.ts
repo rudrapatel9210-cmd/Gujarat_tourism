@@ -13,7 +13,11 @@ import { GoogleSignInComponent } from '../../../shared/components/google-sign-in
     <div class="auth-page">
       <div class="auth-card">
         <div class="auth-header text-center">
-          <div class="auth-logo">🦚</div>
+          <img
+            src="/assets/logo/gujarat-tourism-logo.png"
+            alt="Gujarat Tourism Logo"
+            class="auth-logo"
+          />
           <span class="editorial-subtitle text-gold">Official Gujarat Tourism</span>
           <h2>Sign In to Your Account</h2>
           <p class="auth-desc">Manage bookings, view itineraries, and access personal travel vouchers or administrative console.</p>
@@ -110,7 +114,13 @@ import { GoogleSignInComponent } from '../../../shared/components/google-sign-in
       box-shadow: var(--shadow-luxury);
       border: 1px solid rgba(212, 175, 55, 0.3);
     }
-    .auth-logo { font-size: 2.5rem; margin-bottom: 0.5rem; }
+    .auth-logo {
+      width: 68px;
+      height: 68px;
+      object-fit: contain;
+      display: block;
+      margin: 0 auto 0.65rem;
+    }
     .auth-header h2 { font-size: 1.85rem; margin: 0.35rem 0; color: var(--color-navy); }
     .auth-desc { font-size: 0.9rem; color: var(--color-gray-600); margin-bottom: 1.5rem; }
 

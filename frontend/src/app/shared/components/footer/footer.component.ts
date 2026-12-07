@@ -37,12 +37,11 @@ import { FormsModule } from '@angular/forms';
       <div class="container main-footer-content">
         <div class="footer-col brand-col">
           <div class="footer-brand">
-            <div class="footer-emblem">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"/>
-                <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>
-              </svg>
-            </div>
+            <img
+              src="/assets/logo/gujarat-tourism-logo.png"
+              alt="Gujarat Tourism Logo"
+              class="footer-emblem"
+            />
             <div>
               <h4>GUJARAT TOURISM</h4>
               <span class="tagline">Khushboo Gujarat Ki</span>
@@ -178,13 +177,12 @@ import { FormsModule } from '@angular/forms';
       margin-bottom: 1rem;
     }
     .footer-emblem {
-      width: 36px;
-      height: 36px;
-      border-radius: 8px;
-      background: var(--color-primary);
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      width: 44px;
+      height: 44px;
+      object-fit: contain;
+      display: block;
+      flex-shrink: 0;
+      filter: drop-shadow(0 2px 6px rgba(255, 255, 255, 0.14));
     }
     .footer-brand h4 {
       color: #FFFFFF;
