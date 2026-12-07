@@ -1,4 +1,4 @@
-const { verifyJwt } = require('../utils/cryptoUtil');
+const { verifyJwt, getJwtSecret } = require('../utils/cryptoUtil');
 const User = require('../models/User');
 
 const protect = async (req, res, next) => {
@@ -19,7 +19,7 @@ const protect = async (req, res, next) => {
   }
 
   try {
-    const secret = process.env.JWT_SECRET || 'gujarat_tourism_super_secret_jwt_key_2026_production_ready';
+    const secret = getJwtSecret();
     const decoded = verifyJwt(token, secret);
     const user = await User.findById(decoded.id).select('-password');
 

@@ -1,5 +1,45 @@
 const crypto = require('crypto');
 
+let ephemeralDevJwtSecret = null;
+
+function getJwtSecret() {
+  const configured =
+    typeof process.env.JWT_SECRET === 'string' ? process.env.JWT_SECRET.trim() : '';
+
+  if (configured) {
+    return configured;
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET environment variable is required in production.');
+  }
+
+  if (!ephemeralDevJwtSecret) {
+    ephemeralDevJwtSecret = crypto.randomBytes(32).toString('hex');
+    if (process.env.NODE_ENV !== 'test') {
+      console.warn(
+        '[Config] JWT_SECRET is unset in development; using an ephemeral per-process secret.'
+      );
+    }
+  }
+
+  return ephemeralDevJwtSecret;
+}
+
+function getOtpHmacSecret(overrideSecret) {
+  if (overrideSecret && String(overrideSecret).trim()) {
+    return String(overrideSecret).trim();
+  }
+
+  const configured =
+    typeof process.env.OTP_HMAC_SECRET === 'string' ? process.env.OTP_HMAC_SECRET.trim() : '';
+  if (configured) {
+    return configured;
+  }
+
+  return getJwtSecret();
+}
+
 function base64UrlEncode(str) {
   return Buffer.from(str)
     .toString('base64')
@@ -82,6 +122,8 @@ function comparePassword(password, storedHash) {
 }
 
 module.exports = {
+  getJwtSecret,
+  getOtpHmacSecret,
   signJwt,
   verifyJwt,
   hashPassword,

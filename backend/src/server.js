@@ -1,6 +1,7 @@
 require('./utils/envLoader');
 const app = require('./app');
 const { connectDB, disconnectDB } = require('./config/db');
+const { getJwtSecret } = require('./utils/cryptoUtil');
 const User = require('./models/User');
 const Destination = require('./models/Destination');
 
@@ -8,14 +9,8 @@ const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {
   try {
-    // Validate configuration
-    if (!process.env.JWT_SECRET) {
-      if (process.env.NODE_ENV === 'production') {
-        console.warn('[Config] WARNING: JWT_SECRET is unset in production. Set a strong secret in your environment.');
-      } else {
-        console.warn('[Config] JWT_SECRET is unset. Using default development fallback secret.');
-      }
-    }
+    // Validate required secrets and database config before connecting/listening
+    getJwtSecret();
     if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
       console.log('[EmailService] SMTP credentials (SMTP_USER/SMTP_PASS) are not yet configured in .env. Mock/offline email handler is active.');
     } else {

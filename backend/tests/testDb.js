@@ -10,6 +10,7 @@ async function setupTestDB() {
   }
 
   mongod = await MongoMemoryServer.create({
+    binary: { version: process.env.MONGOMS_VERSION || '8.2.6' },
     instance: { dbName: 'gujarat_tourism_test' }
   });
   process.env.MONGODB_URI = mongod.getUri();

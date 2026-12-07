@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { getOtpHmacSecret } = require('./cryptoUtil');
 
 /**
  * Generate a cryptographically secure 6-digit OTP string.
@@ -15,11 +16,7 @@ function generateOtp() {
  * @param {string} [secret] - Optional secret override
  */
 function computeOtpVerifier(otp, secret) {
-  const hmacSecret =
-    secret ||
-    process.env.OTP_HMAC_SECRET ||
-    process.env.JWT_SECRET ||
-    'gujarat_tourism_otp_default_hmac_secret_2026';
+  const hmacSecret = getOtpHmacSecret(secret);
   return crypto.createHmac('sha256', hmacSecret).update(String(otp).trim()).digest('hex');
 }
 

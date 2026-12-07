@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { signJwt, hashPassword } = require('../utils/cryptoUtil');
+const { signJwt, hashPassword, getJwtSecret } = require('../utils/cryptoUtil');
 const User = require('../models/User');
 const PendingRegistration = require('../models/PendingRegistration');
 const { generateOtp, computeOtpVerifier, verifyOtpVerifier, maskEmail } = require('../utils/otpUtil');
@@ -9,7 +9,7 @@ const { verifyGoogleIdToken } = require('../services/googleAuthService');
 const generateToken = (id) => {
   return signJwt(
     { id },
-    process.env.JWT_SECRET || 'gujarat_tourism_super_secret_jwt_key_2026_production_ready',
+    getJwtSecret(),
     7 * 24 * 3600 // 7 days
   );
 };
