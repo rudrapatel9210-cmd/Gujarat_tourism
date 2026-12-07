@@ -8,6 +8,7 @@ const { setupTestDB, teardownTestDB } = require('./testDb');
 const User = require('../src/models/User');
 const PendingRegistration = require('../src/models/PendingRegistration');
 const {
+  sendOtpEmail,
   getLastSentEmailFor,
   clearTestMailbox
 } = require('../src/services/emailService');
@@ -578,4 +579,237 @@ test('OTP-18: Concurrent verification requests do not create duplicate accounts'
   // Verify only 1 user exists in database
   const userCount = await User.countDocuments({ email });
   assert.strictEqual(userCount, 1, 'Exactly one user account must be created');
+});
+
+async function withTempEnv(overrides, fn) {
+  const keys = Object.keys(overrides);
+  const previous = {};
+  for (const key of keys) {
+    previous[key] = process.env[key];
+    if (overrides[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = overrides[key];
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const key of keys) {
+      if (previous[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = previous[key];
+      }
+    }
+  }
+}
+
+test('OTP-19: Production registration returns 503 instead of fake success when SMTP/HTTPS providers are unconfigured', async () => {
+  await withTempEnv(
+    {
+      NODE_ENV: 'production',
+      SMTP_USER: undefined,
+      SMTP_PASS: undefined,
+      BREVO_API_KEY: undefined,
+      RESEND_API_KEY: undefined,
+      EMAIL_WEBHOOK_URL: undefined
+    },
+    async () => {
+      const email = `prod_unconfigured_${Date.now()}@example.com`;
+      const res = await makeRequest('/auth/register', {
+        method: 'POST',
+        body: {
+          name: 'Prod Test User',
+          email,
+          password: 'ProdPassword123!'
+        }
+      });
+
+      assert.strictEqual(res.status, 503, 'Production must fail with 503 when email provider is unconfigured');
+      assert.strictEqual(res.data.success, false);
+      assert.strictEqual(res.data.code, 'EMAIL_NOT_CONFIGURED');
+    }
+  );
+});
+
+test('OTP-20: sendOtpEmail distinguishes production failure vs dev warning when no email provider is configured', async () => {
+  await withTempEnv(
+    {
+      NODE_ENV: 'production',
+      SMTP_USER: undefined,
+      SMTP_PASS: undefined,
+      BREVO_API_KEY: undefined,
+      RESEND_API_KEY: undefined,
+      EMAIL_WEBHOOK_URL: undefined,
+      npm_lifecycle_event: undefined,
+      TEST_MODE: undefined
+    },
+    async () => {
+      await assert.rejects(
+        () =>
+          sendOtpEmail({
+            to: 'prodcheck@example.com',
+            name: 'Prod Check',
+            otp: '123456'
+          }),
+        (err) => err && err.code === 'EMAIL_NOT_CONFIGURED' && err.statusCode === 503
+      );
+
+      process.env.NODE_ENV = 'development';
+      const devResult = await sendOtpEmail({
+        to: 'devcheck@example.com',
+        name: 'Dev Check',
+        otp: '123456'
+      });
+      assert.strictEqual(devResult.delivered, false);
+      assert.strictEqual(devResult.reason, 'unconfigured_smtp');
+    }
+  );
+});
+
+test('OTP-21: sendOtpEmail dispatches via HTTPS Brevo/Resend API on port 443 when configured', async () => {
+  const originalFetch = global.fetch;
+  const requests = [];
+
+  global.fetch = async (url, init) => {
+    requests.push({ url, init, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ messageId: '<https-msg-1>', id: 'resend-msg-1' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  };
+
+  try {
+    await withTempEnv(
+      {
+        NODE_ENV: 'production',
+        BREVO_API_KEY: 'xkeysib-test-key',
+        RESEND_API_KEY: undefined,
+        EMAIL_WEBHOOK_URL: undefined,
+        MAIL_FROM: 'Gujarat Tourism <gujarattourism.verify@gmail.com>'
+      },
+      async () => {
+        const result = await sendOtpEmail({
+          to: 'traveler@example.com',
+          name: 'Kiran Patel',
+          otp: '987654'
+        });
+        assert.strictEqual(result.delivered, true);
+        assert.strictEqual(result.provider, 'brevo');
+        assert.strictEqual(requests[0].url, 'https://api.brevo.com/v3/smtp/email');
+        assert.strictEqual(requests[0].init.headers['api-key'], 'xkeysib-test-key');
+        assert.strictEqual(requests[0].body.sender.email, 'gujarattourism.verify@gmail.com');
+        assert.strictEqual(requests[0].body.to[0].email, 'traveler@example.com');
+      }
+    );
+
+    await withTempEnv(
+      {
+        NODE_ENV: 'production',
+        BREVO_API_KEY: undefined,
+        RESEND_API_KEY: 're_test_key',
+        RESEND_FROM: 'Gujarat Tourism <onboarding@resend.dev>',
+        EMAIL_WEBHOOK_URL: undefined
+      },
+      async () => {
+        const result = await sendOtpEmail({
+          to: 'traveler2@example.com',
+          name: 'Meera Shah',
+          otp: '112233'
+        });
+        assert.strictEqual(result.delivered, true);
+        assert.strictEqual(result.provider, 'resend');
+        assert.strictEqual(requests[1].url, 'https://api.resend.com/emails');
+        assert.strictEqual(requests[1].init.headers.Authorization, 'Bearer re_test_key');
+        assert.strictEqual(requests[1].body.to[0], 'traveler2@example.com');
+      }
+    );
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('OTP-22: Failed resend dispatch does not consume resendCount or trigger cooldown', async () => {
+  const email = `resend_fail_${Date.now()}@example.com`;
+  const regRes = await makeRequest('/auth/register', {
+    method: 'POST',
+    body: {
+      name: 'Retry Safe User',
+      email,
+      password: 'RetryPassword123!'
+    }
+  });
+  assert.strictEqual(regRes.status, 200);
+
+  // Backdate lastSentAt so cooldown has elapsed
+  await PendingRegistration.updateOne(
+    { normalizedEmail: email },
+    { $set: { lastSentAt: new Date(Date.now() - 120 * 1000) } }
+  );
+
+  await withTempEnv(
+    {
+      NODE_ENV: 'production',
+      SMTP_USER: undefined,
+      SMTP_PASS: undefined,
+      BREVO_API_KEY: undefined,
+      RESEND_API_KEY: undefined,
+      EMAIL_WEBHOOK_URL: undefined
+    },
+    async () => {
+      const failRes = await makeRequest('/auth/resend-otp', {
+        method: 'POST',
+        body: { email }
+      });
+      assert.strictEqual(failRes.status, 503);
+    }
+  );
+
+  const pending = await PendingRegistration.findOne({ normalizedEmail: email });
+  assert.strictEqual(pending.resendCount, 0, 'Failed email dispatch must not increment resendCount');
+});
+
+test('OTP-23: Email webhook handles Apps Script JSON confirmation and rejects HTML login responses', async () => {
+  const originalFetch = global.fetch;
+
+  try {
+    global.fetch = async () =>
+      new Response('<html><body>Sign in - Google Accounts</body></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' }
+      });
+
+    await withTempEnv(
+      {
+        NODE_ENV: 'production',
+        BREVO_API_KEY: undefined,
+        RESEND_API_KEY: undefined,
+        EMAIL_WEBHOOK_URL: 'https://script.google.com/macros/s/test/exec',
+        EMAIL_WEBHOOK_SECRET: 'topsecret'
+      },
+      async () => {
+        await assert.rejects(
+          () => sendOtpEmail({ to: 'user@example.com', name: 'Test User', otp: '123456' }),
+          (err) => err && err.code === 'EMAIL_PROVIDER_ERROR'
+        );
+
+        global.fetch = async () =>
+          new Response(JSON.stringify({ success: true }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' }
+          });
+
+        const okRes = await sendOtpEmail({
+          to: 'user@example.com',
+          name: 'Test User',
+          otp: '123456'
+        });
+        assert.strictEqual(okRes.delivered, true);
+        assert.strictEqual(okRes.provider, 'webhook');
+      }
+    );
+  } finally {
+    global.fetch = originalFetch;
+  }
 });

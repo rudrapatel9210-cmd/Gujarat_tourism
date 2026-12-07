@@ -3,13 +3,251 @@ const nodemailer = require('nodemailer');
 // In-memory store for sent emails during test mode
 const inMemoryTestMailbox = [];
 
-function getTransporter() {
-  const isTest =
-    process.env.NODE_ENV === 'test' ||
-    process.env.npm_lifecycle_event === 'test' ||
-    Boolean(process.env.TEST_MODE);
+function resolveSmtpConfig() {
+  const host = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+  const port = parseInt((process.env.SMTP_PORT || '465').trim(), 10) || 465;
+  const secureEnv = (process.env.SMTP_SECURE || '').trim().toLowerCase();
+  const secure = secureEnv === 'true' || (secureEnv !== 'false' && port === 465);
+  const user = (process.env.SMTP_USER || '').trim();
+  const pass = (process.env.SMTP_PASS || '').trim();
 
-  if (isTest) {
+  if (!user || !pass) {
+    return null;
+  }
+
+  return { host, port, secure, user, pass };
+}
+
+function buildSmtpTransport({ host, port, secure, user, pass }) {
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    requireTLS: !secure && port === 587,
+    family: 4,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+    auth: {
+      user,
+      pass
+    },
+    tls: {
+      rejectUnauthorized: process.env.NODE_ENV === 'production'
+    }
+  });
+}
+
+function isTransientConnectionError(error) {
+  const transientCodes = new Set([
+    'ETIMEDOUT',
+    'ESOCKET',
+    'ECONNECTION',
+    'ECONNREFUSED',
+    'ECONNRESET',
+    'ENETUNREACH',
+    'EHOSTUNREACH'
+  ]);
+  return (
+    transientCodes.has(error?.code) ||
+    /timeout|timed out|socket close|connection/i.test(error?.message || '')
+  );
+}
+
+function isTestEnvironment() {
+  return (
+    process.env.NODE_ENV === 'test' ||
+    (process.env.NODE_ENV !== 'production' &&
+      (process.env.npm_lifecycle_event === 'test' || Boolean(process.env.TEST_MODE)))
+  );
+}
+
+function parseSenderAddress(rawFrom, fallbackEmail) {
+  const cleaned = (rawFrom || '').trim();
+  const angleMatch = cleaned.match(/^(?:"?([^"<]+)"?\s*)?<([^>]+)>$/);
+  if (angleMatch) {
+    return {
+      name: (angleMatch[1] || 'Gujarat Tourism').trim(),
+      email: angleMatch[2].trim()
+    };
+  }
+  if (cleaned.includes('@')) {
+    return { name: 'Gujarat Tourism', email: cleaned };
+  }
+  return {
+    name: 'Gujarat Tourism',
+    email: fallbackEmail || 'no-reply@gujarattourism.gov.in'
+  };
+}
+
+function resolveSenderDetails() {
+  const smtpUser = (process.env.SMTP_USER || '').trim();
+  const brevoSender = (process.env.BREVO_SENDER_EMAIL || '').trim();
+  const configuredFrom = (process.env.MAIL_FROM || '').trim();
+  const fallbackEmail = smtpUser || brevoSender || 'no-reply@gujarattourism.gov.in';
+  const sender = parseSenderAddress(configuredFrom, fallbackEmail);
+  const formattedFrom = configuredFrom || `${sender.name} <${sender.email}>`;
+  return { formattedFrom, sender };
+}
+
+function resolveHttpProvider() {
+  const brevoApiKey = (process.env.BREVO_API_KEY || '').trim();
+  if (brevoApiKey) {
+    return { mode: 'brevo', apiKey: brevoApiKey };
+  }
+
+  const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+  if (resendApiKey) {
+    return { mode: 'resend', apiKey: resendApiKey };
+  }
+
+  const webhookUrl = (process.env.EMAIL_WEBHOOK_URL || '').trim();
+  if (webhookUrl) {
+    return {
+      mode: 'webhook',
+      webhookUrl,
+      webhookSecret: (process.env.EMAIL_WEBHOOK_SECRET || '').trim()
+    };
+  }
+
+  return null;
+}
+
+function getEmailDeliveryStatus() {
+  if (isTestEnvironment()) {
+    return { configured: true, mode: 'test-mock' };
+  }
+  const httpProvider = resolveHttpProvider();
+  if (httpProvider) {
+    return { configured: true, mode: httpProvider.mode };
+  }
+  if (resolveSmtpConfig()) {
+    return { configured: true, mode: 'smtp' };
+  }
+  return { configured: false, mode: 'unconfigured' };
+}
+
+async function postJsonWithTimeout(url, headers, payload, providerName) {
+  const response = await fetch(url, {
+    method: 'POST',
+    redirect: 'follow',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...headers
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(15000)
+  });
+
+  const rawBody = await response.text();
+  let parsed = null;
+  try {
+    parsed = rawBody ? JSON.parse(rawBody) : null;
+  } catch {
+    parsed = null;
+  }
+
+  if (!response.ok) {
+    const detail = parsed?.message || parsed?.error || rawBody || `HTTP ${response.status}`;
+    const err = new Error(`${providerName} email API error (${response.status}): ${detail}`);
+    err.statusCode = 502;
+    err.code = 'EMAIL_PROVIDER_ERROR';
+    throw err;
+  }
+
+  if (!parsed && rawBody && rawBody.trim().startsWith('<')) {
+    const err = new Error(
+      `${providerName} returned an HTML page instead of JSON. If using Google Apps Script, ensure "Who has access" is set to "Anyone" and use the /exec URL.`
+    );
+    err.statusCode = 502;
+    err.code = 'EMAIL_PROVIDER_ERROR';
+    throw err;
+  }
+
+  return parsed || {};
+}
+
+async function sendViaHttpProvider(provider, { to, name, subject, text, html, formattedFrom, sender }) {
+  if (provider.mode === 'brevo') {
+    const data = await postJsonWithTimeout(
+      'https://api.brevo.com/v3/smtp/email',
+      { 'api-key': provider.apiKey },
+      {
+        sender,
+        to: [{ email: to, name: name ? name.trim() : to }],
+        subject,
+        htmlContent: html,
+        textContent: text
+      },
+      'Brevo'
+    );
+    return {
+      delivered: true,
+      provider: 'brevo',
+      messageId: data.messageId || `brevo-${Date.now()}`,
+      envelope: { from: sender.email, to: [to] }
+    };
+  }
+
+  if (provider.mode === 'resend') {
+    const resendFrom = (process.env.RESEND_FROM || '').trim() || formattedFrom;
+    const data = await postJsonWithTimeout(
+      'https://api.resend.com/emails',
+      { Authorization: `Bearer ${provider.apiKey}` },
+      {
+        from: resendFrom,
+        to: [to],
+        subject,
+        html,
+        text
+      },
+      'Resend'
+    );
+    return {
+      delivered: true,
+      provider: 'resend',
+      messageId: data.id || `resend-${Date.now()}`,
+      envelope: { from: resendFrom, to: [to] }
+    };
+  }
+
+  const webhookHeaders = {};
+  if (provider.webhookSecret) {
+    webhookHeaders['x-webhook-secret'] = provider.webhookSecret;
+  }
+  const data = await postJsonWithTimeout(
+    provider.webhookUrl,
+    webhookHeaders,
+    {
+      to,
+      name: name ? name.trim() : '',
+      subject,
+      html,
+      text,
+      from: formattedFrom,
+      secret: provider.webhookSecret || undefined
+    },
+    'Webhook'
+  );
+  if (!data || data.success !== true) {
+    const err = new Error(
+      (data && data.message) || 'Email webhook rejected delivery without confirming success.'
+    );
+    err.statusCode = 502;
+    err.code = 'EMAIL_PROVIDER_ERROR';
+    throw err;
+  }
+  return {
+    delivered: true,
+    provider: 'webhook',
+    messageId: data.messageId || `webhook-${Date.now()}`,
+    envelope: { from: sender.email, to: [to] }
+  };
+}
+
+function getTransporter() {
+  if (isTestEnvironment()) {
     return {
       isMock: true,
       sendMail: async (mailOptions) => {
@@ -25,28 +263,12 @@ function getTransporter() {
     };
   }
 
-  const host = process.env.SMTP_HOST || 'smtp.gmail.com';
-  const port = parseInt(process.env.SMTP_PORT || '465', 10);
-  const secure = process.env.SMTP_SECURE === 'true' || port === 465;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-
-  if (!user || !pass) {
+  const smtpConfig = resolveSmtpConfig();
+  if (!smtpConfig) {
     return null;
   }
 
-  return nodemailer.createTransport({
-    host,
-    port,
-    secure,
-    auth: {
-      user,
-      pass
-    },
-    tls: {
-      rejectUnauthorized: process.env.NODE_ENV === 'production'
-    }
-  });
+  return buildSmtpTransport(smtpConfig);
 }
 
 function buildHtmlTemplate({ name, otp, ttlMinutes }) {
@@ -250,34 +472,79 @@ Official Portal: https://www.gujarattourism.com
  * @param {number} [options.ttlMinutes] - Expiration time in minutes (default 5)
  */
 async function sendOtpEmail({ to, name, otp, ttlMinutes = 5 }) {
-  const transporter = getTransporter();
-
-  if (!transporter) {
-    console.warn(
-      `[EmailService] ⚠️ SMTP credentials not configured in backend/.env. ` +
-        `Real email delivery skipped for recipient: ${to}. ` +
-        `Please configure SMTP_USER and SMTP_PASS to enable live delivery.`
-    );
-    return {
-      delivered: false,
-      reason: 'unconfigured_smtp',
-      message: 'SMTP credentials pending local configuration in backend/.env'
-    };
-  }
-
-  const from = process.env.MAIL_FROM || 'Gujarat Tourism <no-reply@gujarattourism.gov.in>';
+  const { formattedFrom, sender } = resolveSenderDetails();
   const subject = `Gujarat Tourism — Your Registration Verification Code: ${otp}`;
   const html = buildHtmlTemplate({ name, otp, ttlMinutes });
   const text = buildPlainTextTemplate({ name, otp, ttlMinutes });
 
-  try {
-    const info = await transporter.sendMail({
-      from,
+  if (isTestEnvironment()) {
+    const mockTransporter = getTransporter();
+    const info = await mockTransporter.sendMail({
+      from: formattedFrom,
       to,
       subject,
       text,
       html
     });
+    return {
+      delivered: true,
+      messageId: info.messageId,
+      envelope: info.envelope
+    };
+  }
+
+  // Prefer HTTPS (port 443) email APIs when configured (required on hosts blocking outbound SMTP like Render free tier)
+  const httpProvider = resolveHttpProvider();
+  if (httpProvider) {
+    try {
+      return await sendViaHttpProvider(httpProvider, {
+        to,
+        name,
+        subject,
+        text,
+        html,
+        formattedFrom,
+        sender
+      });
+    } catch (providerError) {
+      console.error(
+        `[EmailService] ${httpProvider.mode} API dispatch failed for ${to}:`,
+        providerError.message
+      );
+      throw providerError;
+    }
+  }
+
+  const transporter = getTransporter();
+
+  if (!transporter) {
+    if (process.env.NODE_ENV === 'production') {
+      console.error(
+        `[EmailService] No email provider configured in production environment; cannot deliver OTP to ${to}.`
+      );
+      const configError = new Error(
+        'Email delivery service is not configured on the server (set BREVO_API_KEY, RESEND_API_KEY, EMAIL_WEBHOOK_URL, or SMTP_USER/SMTP_PASS).'
+      );
+      configError.statusCode = 503;
+      configError.code = 'EMAIL_NOT_CONFIGURED';
+      throw configError;
+    }
+
+    console.warn(
+      `[EmailService] ⚠️ Email provider not configured in backend/.env. ` +
+        `Real email delivery skipped for recipient: ${to}.`
+    );
+    return {
+      delivered: false,
+      reason: 'unconfigured_smtp',
+      message: 'Email credentials pending local configuration in backend/.env'
+    };
+  }
+
+  const mailOptions = { from: formattedFrom, to, subject, text, html };
+
+  try {
+    const info = await transporter.sendMail(mailOptions);
 
     return {
       delivered: true,
@@ -285,6 +552,34 @@ async function sendOtpEmail({ to, name, otp, ttlMinutes = 5 }) {
       envelope: info.envelope
     };
   } catch (error) {
+    const smtpConfig = resolveSmtpConfig();
+    if (
+      !transporter.isMock &&
+      smtpConfig &&
+      smtpConfig.host === 'smtp.gmail.com' &&
+      smtpConfig.port === 465 &&
+      isTransientConnectionError(error)
+    ) {
+      console.warn(
+        `[EmailService] Port 465 connection failed (${error.code || error.message}); retrying Gmail SMTP via STARTTLS port 587...`
+      );
+      try {
+        const fallbackTransport = buildSmtpTransport({ ...smtpConfig, port: 587, secure: false });
+        const fallbackInfo = await fallbackTransport.sendMail(mailOptions);
+        return {
+          delivered: true,
+          messageId: fallbackInfo.messageId,
+          envelope: fallbackInfo.envelope
+        };
+      } catch (fallbackError) {
+        console.error(
+          `[EmailService] Gmail port 587 fallback failed for ${to} (note: Render Free tier blocks outbound SMTP ports 25/465/587; use BREVO_API_KEY or EMAIL_WEBHOOK_URL over HTTPS):`,
+          fallbackError.message
+        );
+        throw fallbackError;
+      }
+    }
+
     console.error(`[EmailService] Failed to dispatch OTP email to ${to}:`, error.message);
     throw error;
   }
@@ -313,6 +608,7 @@ function getLastSentEmailFor(email) {
 
 module.exports = {
   sendOtpEmail,
+  getEmailDeliveryStatus,
   getTestMailbox,
   clearTestMailbox,
   getLastSentEmailFor

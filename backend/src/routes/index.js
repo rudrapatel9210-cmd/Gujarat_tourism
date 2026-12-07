@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { getDatabaseStatus } = require('../config/db');
+const { getEmailDeliveryStatus } = require('../services/emailService');
 
 const authRoutes = require('./authRoutes');
 const destinationRoutes = require('./destinationRoutes');
@@ -59,6 +60,7 @@ router.get('/health', (req, res) => {
     version: '1.0.0',
     environment: process.env.NODE_ENV || 'development',
     database,
+    emailDelivery: getEmailDeliveryStatus(),
     timestamp: new Date().toISOString(),
     uptimeSeconds: Math.floor(process.uptime())
   });

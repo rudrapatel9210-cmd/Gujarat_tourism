@@ -57,20 +57,15 @@ exports.register = async (req, res, next) => {
       { upsert: true, new: true, runValidators: true }
     );
 
-    // 5. Dispatch branded verification email
-    await sendOtpEmail({
+    // 5. Dispatch branded verification email (never report fake success if delivery fails)
+    const emailDispatched = await dispatchOtpOrFail(res, {
       to: normalizedEmail,
       name: name.trim(),
       otp,
-      ttlMinutes
+      ttlMinutes,
+      devLabel: 'OTP'
     });
-
-    if (process.env.NODE_ENV !== 'production' && (!process.env.SMTP_USER || !process.env.SMTP_PASS)) {
-      console.log(`\n========================================================`);
-      console.log(`[DEV MODE] 📬 Real SMTP is not yet configured in backend/.env.`);
-      console.log(`[DEV MODE] OTP for ${normalizedEmail}: ${otp}`);
-      console.log(`========================================================\n`);
-    }
+    if (!emailDispatched) return;
 
     res.status(200).json({
       success: true,
@@ -241,27 +236,22 @@ exports.resendOtp = async (req, res, next) => {
     const ttlMinutes = parseInt(process.env.OTP_TTL_MINUTES || '5', 10);
     const newExpiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000);
 
+    // Send new branded email before committing cooldown/resend counter so failed sends never lock out retries
+    const emailDispatched = await dispatchOtpOrFail(res, {
+      to: normalizedEmail,
+      name: pending.name,
+      otp: newOtp,
+      ttlMinutes,
+      devLabel: 'Resent OTP'
+    });
+    if (!emailDispatched) return;
+
     pending.otpVerifier = newVerifier;
     pending.otpExpiresAt = newExpiresAt;
     pending.failedAttempts = 0;
     pending.resendCount += 1;
     pending.lastSentAt = new Date();
     await pending.save();
-
-    // Send new branded email
-    await sendOtpEmail({
-      to: normalizedEmail,
-      name: pending.name,
-      otp: newOtp,
-      ttlMinutes
-    });
-
-    if (process.env.NODE_ENV !== 'production' && (!process.env.SMTP_USER || !process.env.SMTP_PASS)) {
-      console.log(`\n========================================================`);
-      console.log(`[DEV MODE] 📬 Real SMTP is not yet configured in backend/.env.`);
-      console.log(`[DEV MODE] Resent OTP for ${normalizedEmail}: ${newOtp}`);
-      console.log(`========================================================\n`);
-    }
 
     res.status(200).json({
       success: true,
@@ -278,6 +268,47 @@ exports.resendOtp = async (req, res, next) => {
 // @desc    Get status of pending verification session
 // @route   GET /api/v1/auth/verification-status
 // @access  Public
+/**
+ * Dispatch OTP verification email and fail explicitly if email delivery fails.
+ * In non-production dev mode without SMTP credentials, logs the OTP to console.
+ */
+async function dispatchOtpOrFail(res, { to, name, otp, ttlMinutes, devLabel }) {
+  try {
+    const mailResult = await sendOtpEmail({ to, name, otp, ttlMinutes });
+    if (mailResult && !mailResult.delivered) {
+      if (process.env.NODE_ENV === 'production') {
+        res.status(503).json({
+          success: false,
+          code: 'EMAIL_DELIVERY_FAILED',
+          message:
+            'Unable to send verification code email right now. Please try again shortly or contact support.'
+        });
+        return false;
+      }
+
+      console.log(`\n========================================================`);
+      console.log(`[DEV MODE] 📬 Real SMTP is not yet configured in backend/.env.`);
+      console.log(`[DEV MODE] ${devLabel} for ${to}: ${otp}`);
+      console.log(`========================================================\n`);
+    }
+    return true;
+  } catch (mailError) {
+    console.error(
+      `[AuthController] Failed to dispatch ${devLabel} email to ${to}:`,
+      mailError.message
+    );
+    res.status(mailError.statusCode || 503).json({
+      success: false,
+      code: mailError.code || 'EMAIL_DELIVERY_FAILED',
+      message:
+        process.env.NODE_ENV === 'production'
+          ? 'Unable to send the verification code email right now. Please verify your email address or try again shortly.'
+          : `Failed to send verification email: ${mailError.message}`
+    });
+    return false;
+  }
+}
+
 exports.getVerificationStatus = async (req, res, next) => {
   try {
     const { email } = req.query;
